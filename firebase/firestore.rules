@@ -1,0 +1,42 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userRoles(orgId) {
+      return get(/databases/$(database)/documents/memberships/$(request.auth.uid + '_' + orgId)).data;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow write: if isSignedIn() && request.auth.uid == userId;
+    }
+
+    match /organizations/{orgId} {
+      allow read: if isSignedIn() && orgId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgIds;
+      allow write: if isSignedIn() && userRoles(orgId).role in ['ORG_ADMIN', 'SUPER_ADMIN'];
+    }
+
+    match /memberships/{membershipId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid || userRoles(resource.data.orgId).role in ['ORG_ADMIN', 'SUPER_ADMIN'];
+      allow write: if false;
+    }
+
+    match /timeEntries/{entryId} {
+      allow read: if isSignedIn() && resource.data.orgId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgIds;
+      allow create: if isSignedIn() && request.auth.uid == request.resource.data.userId && request.resource.data.source == 'member';
+      allow update, delete: if isSignedIn() && userRoles(resource.data.orgId).role in ['ORG_ADMIN', 'SUPER_ADMIN'];
+    }
+
+    match /auditLogs/{logId} {
+      allow read: if isSignedIn() && resource.data.orgId in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.orgIds;
+      allow write: if false;
+    }
+
+    match /invites/{inviteId} {
+      allow read, write: if false;
+    }
+  }
+}
